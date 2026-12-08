@@ -370,3 +370,81 @@ test.describe("Receipt Scanning", () => {
     expect(await saveBtn.isDisabled()).toBe(false);
   });
 });
+
+// Regression tests for bugs found while building budgets (docs/bugs-found.md).
+test.describe("Receipt → transaction", () => {
+  // The fake AI scanner returns FAKE_STORE, total 36.99, dated today (UTC),
+  // suggested parent category Groceries.
+  const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+  test.beforeEach(async ({ signedInUser: _signedInUser }) => {});
+
+  test("a receipt saved as a new transaction is recorded as spending", async ({ page }) => {
+    // Budget on the receipt's category, to prove it counts as spending.
+    await page.goto("/budgets");
+    await page.getByRole("button", { name: "Add budget" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add budget" });
+    await dialog.getByLabel("Category").selectOption({ label: "Groceries" });
+    await dialog.getByLabel("Monthly limit").fill("500");
+    await dialog.getByRole("button", { name: "Add budget" }).click();
+    await expect(dialog).toBeHidden();
+
+    await navigateToScanReceipt(page);
+    await page.getByTestId("file-input").setInputFiles(fixturePath("receipt-test.png"));
+    await expect(page.getByText(/No matching transaction found/)).toBeVisible();
+    await page.getByTestId("save-receipt-btn").click();
+    await expect(page.getByText("Receipt saved successfully!")).toBeVisible();
+
+    // Was "+ 36.99" (income) before the fix.
+    await page.goto("/transactions");
+    const row = page.getByRole("table").getByTestId("transaction-row").filter({ hasText: "FAKE_STORE" });
+    await expect(row).toContainText("− 36.99");
+
+    await page.goto("/budgets");
+    await expect(
+      page.getByRole("group", { name: "Groceries", exact: true }).getByTestId("budget-spent"),
+    ).toHaveText("36.99");
+  });
+
+  test("re-matches when the receipt date changes and never links a stale match", async ({
+    page,
+  }) => {
+    // An existing expense with the receipt's exact amount on the receipt's day.
+    await page.goto("/transactions");
+    await page.getByRole("banner").getByRole("button", { name: "Add Transaction" }).click();
+    const modal = page.getByRole("dialog", { name: "New Transaction" });
+    await modal.getByLabel("Date").fill(`${todayUtc()}T12:00`);
+    await modal.getByLabel("Description").fill("Bank card payment");
+    await modal.getByRole("spinbutton", { name: "Amount", exact: true }).fill("36.99");
+    await modal.getByLabel("Account").selectOption({ index: 1 });
+    await modal.getByRole("button", { name: "Create Transaction" }).click();
+    await expect(modal).toBeHidden();
+
+    await navigateToScanReceipt(page);
+    await page.getByTestId("file-input").setInputFiles(fixturePath("receipt-test.png"));
+    const matchFound = page.getByText("Matching transaction found", { exact: true });
+    const noMatch = page.getByText(/No matching transaction found/);
+    await expect(matchFound).toBeVisible();
+
+    // Before the fix the first match stuck: changing the date kept showing
+    // (and saving into) the old match.
+    await page.getByTestId("date-input").fill("2024-06-15");
+    await expect(noMatch).toBeVisible();
+    await expect(matchFound).toBeHidden();
+
+    await page.getByTestId("date-input").fill(todayUtc());
+    await expect(matchFound).toBeVisible();
+
+    await page.getByTestId("date-input").fill("2024-06-15");
+    await expect(noMatch).toBeVisible();
+    await page.getByTestId("save-receipt-btn").click();
+    await expect(page.getByText("Receipt saved successfully!")).toBeVisible();
+
+    // A new transaction was created; the bank payment was not linked.
+    await page.goto("/transactions");
+    await expect(page.getByRole("table").getByTestId("transaction-row").filter({ hasText: "FAKE_STORE" })).toHaveCount(1);
+    const bankRow = page.getByRole("table").getByTestId("transaction-row").filter({ hasText: "Bank card payment" });
+    await expect(bankRow).toHaveCount(1);
+    await expect(bankRow.getByRole("link")).toHaveCount(0);
+  });
+});

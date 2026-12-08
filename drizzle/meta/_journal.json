@@ -36,6 +36,13 @@
       "when": 1796736835757,
       "tag": "0004_groovy_metal_master",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796738854370,
+      "tag": "0005_fix_receipt_amount_sign",
+      "breakpoints": true
     }
   ]
 }

@@ -21,17 +21,17 @@ Implementation notes for [TASK.md](../TASK.md).
 - **Currency.** Spent sums all accounts regardless of currency (same as the
   dashboard). A user with PLN and EUR accounts gets a meaningless total.
   Fix: a currency per budget (filter by account currency), or FX conversion.
-- **Timezone.** "This month" is the UTC calendar month (same convention as the
-  AI scan quota). A user in UTC-5 spending on the evening of the 31st sees it
-  in the next month's budget. Fix: store a user timezone.
+- **Timezone.** Transactions carry plain calendar dates, but *which* month
+  is "this month" is decided by the server's UTC clock (same convention as
+  the AI scan quota). For a user in UTC-3, from 21:00 on the last day of the
+  month the Budgets page already shows the new (empty) month, and the alert
+  dedup key rolls over at the same moment. Fix: store a user timezone.
 - **Lost alert on send failure.** The alert is claimed *before* sending so it
   can never be sent twice; if the email provider fails, that month's alert is
   lost (logged). Fix: an outbox table with retries.
 - **Unverified emails** get no alert (we don't email addresses the user hasn't
   confirmed). The alert isn't consumed, so verifying later still yields one.
-- **Pre-existing: receipt transactions are stored as positive amounts**
-  (`saveReceiptAndLink` inserts `+totalMinor`, while the rest of the app
-  treats expenses as negative), so receipt purchases currently count as
-  income and don't count toward budgets. Not changed here — fixing it
-  changes existing dashboard numbers and needs a data migration.
+- **Receipt purchases** used to be stored as income and so never counted
+  toward budgets. Fixed, along with two other pre-existing bugs; see
+  [bugs-found.md](bugs-found.md).
 - **Uncategorized spending** is not part of any budget.
