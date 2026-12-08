@@ -184,6 +184,31 @@ function BudgetForm({
 
 // --- Row ---
 
+/** Amount cell: a column on desktop, "Label value" inline on phones where
+ * the header row is hidden. */
+function Amount({
+  label,
+  testId,
+  width,
+  className = "",
+  children,
+}: {
+  label: string;
+  testId: string;
+  width: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span className={`flex items-baseline gap-1 shrink-0 text-sm sm:block sm:text-right ${width}`}>
+      <span className="sm:hidden text-xs text-muted-foreground">{label}</span>
+      <span className={`font-mono whitespace-nowrap ${className}`} data-testid={testId}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
 function BudgetRowView({
   budget,
   onEdit,
@@ -201,7 +226,7 @@ function BudgetRowView({
       aria-label={budget.categoryName}
       role="group"
     >
-      <div className="flex-1 min-w-48">
+      <div className="w-full sm:w-auto sm:flex-1 sm:min-w-48">
         <div className="flex items-center gap-2">
           <CategoryBadge name={budget.categoryName} color={budget.categoryColor} />
           {budget.hasSubcategories && (
@@ -225,21 +250,23 @@ function BudgetRowView({
           />
         </div>
       </div>
-      <span className="w-24 text-sm text-right font-mono" data-testid="budget-limit">
+      <Amount label={m.budget_column_limit()} testId="budget-limit" width="sm:w-24">
         {formatMinor(budget.limitMinor)}
-      </span>
-      <span className="w-24 text-sm text-right font-mono" data-testid="budget-spent">
+      </Amount>
+      <Amount label={m.budget_column_spent()} testId="budget-spent" width="sm:w-24">
         {formatMinor(budget.spentMinor)}
-      </span>
-      <span
-        className={`w-28 text-sm text-right font-mono ${budget.isOver ? "text-destructive font-semibold" : ""}`}
-        data-testid="budget-left"
+      </Amount>
+      <Amount
+        label={m.budget_column_left()}
+        testId="budget-left"
+        width="sm:w-36"
+        className={budget.isOver ? "text-destructive font-semibold" : ""}
       >
         {budget.isOver
           ? m.budget_over_by({ amount: formatMinor(-budget.remainingMinor) })
           : formatMinor(budget.remainingMinor)}
-      </span>
-      <span className="w-20 flex justify-end gap-1">
+      </Amount>
+      <span className="ml-auto sm:ml-0 sm:w-36 shrink-0 flex justify-end gap-1">
         <EditButton onClick={() => onEdit(budget)} data-testid="edit-budget" />
         <DeleteButton onClick={() => onDelete(budget)} data-testid="delete-budget" />
       </span>
@@ -391,10 +418,10 @@ function BudgetsPage() {
             </div>
             <div className="flex items-center gap-3 px-3 py-2 bg-muted/40 border-b border-line/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
               <span className="flex-1 min-w-48">{m.budget_column_category()}</span>
-              <span className="w-24 text-right">{m.budget_column_limit()}</span>
-              <span className="w-24 text-right">{m.budget_column_spent()}</span>
-              <span className="w-28 text-right">{m.budget_column_left()}</span>
-              <span className="w-20 text-right">{m.actions_column()}</span>
+              <span className="hidden sm:block w-24 shrink-0 text-right">{m.budget_column_limit()}</span>
+              <span className="hidden sm:block w-24 shrink-0 text-right">{m.budget_column_spent()}</span>
+              <span className="hidden sm:block w-36 shrink-0 text-right">{m.budget_column_left()}</span>
+              <span className="hidden sm:block w-36 shrink-0 text-right">{m.actions_column()}</span>
             </div>
             <div className="divide-y divide-line/30">
               {budgets.map((b) => (
