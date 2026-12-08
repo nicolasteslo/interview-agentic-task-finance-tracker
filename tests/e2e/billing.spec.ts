@@ -22,6 +22,9 @@ test.describe("billing page", () => {
     await expect(page.getByTestId("billing-scans-usage")).toHaveText(
       /0 of \d+ receipt scans/,
     );
+    await expect(page.getByTestId("billing-budgets-usage")).toHaveText(
+      "0 of 3 budgets",
+    );
     // No Stripe keys in TEST_MODE → upgrade is unavailable and says so.
     await expect(
       page.getByRole("button", { name: "Upgrade to Pro" }),
@@ -44,6 +47,9 @@ test.describe("billing page", () => {
     );
     await expect(page.getByTestId("billing-scans-usage")).toHaveText(
       /0 of 200 receipt scans/,
+    );
+    await expect(page.getByTestId("billing-budgets-usage")).toHaveText(
+      "0 budgets (unlimited)",
     );
 
     // Entitlements changed without re-login: the scan page shows the pro
@@ -131,5 +137,31 @@ test.describe("stripe webhook endpoint", () => {
       data: { id: "evt_x", type: "noop", data: { object: {} } },
     });
     expect(res.status()).toBe(404);
+  });
+});
+
+test.describe("budget upsell", () => {
+  test("budget upsell links to billing, which shows budget usage", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    for (const category of ["Groceries", "Transport / Fuel", "Housing / Utilities"]) {
+      await page.getByRole("button", { name: "Add budget" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add budget" });
+      await dialog.getByLabel("Category").selectOption({ label: category });
+      await dialog.getByLabel("Monthly limit").fill("100");
+      await dialog.getByRole("button", { name: "Add budget" }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await page
+      .getByRole("link", { name: "Upgrade to Pro for unlimited budgets" })
+      .click();
+    await expect(page).toHaveURL("/billing");
+    await expect(page.getByTestId("billing-budgets-usage")).toHaveText(
+      "3 of 3 budgets",
+    );
+    await expect(page.getByText(/unlimited budgets/)).toBeVisible();
   });
 });

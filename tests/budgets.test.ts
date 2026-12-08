@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "../src/db/index.ts";
 import {
   checkBudgetAlerts,
+  createBudgetWithinLimit,
   getBudgetsWithSpending,
   monthKey,
   monthRange,
@@ -145,6 +146,32 @@ describe("budgets", () => {
 
     await db.insert(schema.subscriptions).values({ user_id: userId, plan: "pro", status: "active" });
     expect((await checkBudgetLimit(userId, db)).allowed).toBe(true);
+  });
+
+  it("concurrent creates can't exceed the free limit of 3", async () => {
+    await cat("Rent");
+    const categories = ["Groceries", "Vegetables", "Organic", "Fuel", "Rent"];
+    const results = await Promise.all(
+      categories.map((c) => createBudgetWithinLimit(userId, c, 100_00, db)),
+    );
+    expect(results.filter((r) => "success" in r)).toHaveLength(3);
+    expect(results.filter((r) => "error" in r && r.code === "budget_limit_reached")).toHaveLength(2);
+    const rows = await db.select().from(schema.budgets).where(eq(schema.budgets.user_id, userId));
+    expect(rows).toHaveLength(3);
+  });
+
+  it("concurrent creates on pro all succeed; duplicates are rejected", async () => {
+    await cat("Rent");
+    await db.insert(schema.subscriptions).values({ user_id: userId, plan: "pro", status: "active" });
+    const categories = ["Groceries", "Vegetables", "Organic", "Fuel", "Rent"];
+    const results = await Promise.all(
+      categories.map((c) => createBudgetWithinLimit(userId, c, 100_00, db)),
+    );
+    expect(results.every((r) => "success" in r)).toBe(true);
+
+    expect(await createBudgetWithinLimit(userId, "Fuel", 1, db)).toMatchObject({
+      code: "budget_exists",
+    });
   });
 
   it("sends at most one over-budget email per budget per month", async () => {

@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
-import { checkBudgetLimit, getEntitlements } from "#/server/billing.server";
+import { getEntitlements } from "#/server/billing.server";
 import {
+  createBudgetWithinLimit,
   getBudgetsWithSpending,
   triggerBudgetAlerts,
 } from "#/server/budgets.server";
@@ -58,35 +59,16 @@ export const createBudget = createServerFn({ method: "POST" })
       return { error: "Category does not exist", code: "category_not_found" as const };
     }
 
-    const limit = await checkBudgetLimit(userId);
-    if (!limit.allowed) {
-      return { error: limit.error, code: limit.code, limit: limit.limit };
-    }
-
-    // The unique (user_id, category_id) index is the real guard against
-    // duplicates (incl. concurrent creates); onConflictDoNothing turns a
-    // violation into an empty result instead of a 500.
-    const id = crypto.randomUUID();
-    const inserted = await db
-      .insert(schema.budgets)
-      .values({
-        id,
-        user_id: userId,
-        category_id: data.categoryId,
-        limit_minor: data.limitMinor,
-      })
-      .onConflictDoNothing()
-      .returning({ id: schema.budgets.id });
-    if (inserted.length === 0) {
-      return {
-        error: "This category already has a budget",
-        code: "budget_exists" as const,
-      };
-    }
+    const result = await createBudgetWithinLimit(
+      userId,
+      data.categoryId,
+      data.limitMinor,
+    );
+    if ("error" in result) return result;
 
     // The category may already be over the new limit this month.
     triggerBudgetAlerts(userId);
-    return { success: true as const, id };
+    return result;
   });
 
 export const updateBudget = createServerFn({ method: "POST" })

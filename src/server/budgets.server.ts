@@ -1,6 +1,7 @@
 import { and, eq, gte, isNotNull, lt, or, isNull, ne, sql } from "drizzle-orm";
 import { db as defaultDb, schema } from "#/db";
 import { formatMinor } from "#/lib/money";
+import { checkBudgetLimit } from "#/server/billing.server";
 import { m } from "#/paraglide/messages";
 import { sendEmail } from "#/server/email";
 import { getLogger } from "#/server/logger";
@@ -140,6 +141,48 @@ export async function getBudgetsWithSpending(
       };
     })
     .sort((a, b) => a.categoryName.localeCompare(b.categoryName));
+}
+
+export type CreateBudgetResult =
+  | { success: true; id: string }
+  | { error: string; code: "budget_limit_reached"; limit: number }
+  | { error: string; code: "budget_exists" };
+
+/**
+ * Plan-limit check + insert as one atomic step. Without it, two concurrent
+ * creates could both see "2 of 3" and both insert, exceeding the free limit.
+ * The transaction takes a row lock on the user, so concurrent creates for the
+ * same user run one after another (other users are unaffected). Assumes the
+ * category was already verified to belong to the user.
+ */
+export async function createBudgetWithinLimit(
+  userId: string,
+  categoryId: string,
+  limitMinor: number,
+  db: Db = defaultDb,
+): Promise<CreateBudgetResult> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT 1 FROM ${schema.users} WHERE ${schema.users.id} = ${userId} FOR UPDATE`,
+    );
+    // The transaction handle is query-compatible with the db handle.
+    const limit = await checkBudgetLimit(userId, tx as unknown as Db);
+    if (!limit.allowed) {
+      return { error: limit.error, code: limit.code, limit: limit.limit };
+    }
+    // The unique (user_id, category_id) index guards duplicates;
+    // onConflictDoNothing turns a violation into an empty result.
+    const id = crypto.randomUUID();
+    const inserted = await tx
+      .insert(schema.budgets)
+      .values({ id, user_id: userId, category_id: categoryId, limit_minor: limitMinor })
+      .onConflictDoNothing()
+      .returning({ id: schema.budgets.id });
+    if (inserted.length === 0) {
+      return { error: "This category already has a budget", code: "budget_exists" };
+    }
+    return { success: true, id };
+  });
 }
 
 /**
