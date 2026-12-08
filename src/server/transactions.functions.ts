@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, schema } from "#/db";
 import { ownedEntityExists } from "#/server/ownership.server";
 import { requireUserId } from "#/server/session";
+import { triggerBudgetAlerts } from "#/server/budgets.server";
 
 
 // --- Schemas ---
@@ -302,6 +303,7 @@ export const createTransaction = createServerFn({ method: "POST" })
       source: data.source,
       source_ref: data.sourceRef || null,
     });
+    triggerBudgetAlerts(userId);
 
     return {
       id,
@@ -378,6 +380,7 @@ export const updateTransaction = createServerFn({ method: "POST" })
           eq(schema.transactions.user_id, userId),
         ),
       );
+    triggerBudgetAlerts(userId);
 
     return { success: true };
   });

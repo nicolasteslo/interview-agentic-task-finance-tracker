@@ -3,6 +3,7 @@ import { eq, and, asc, count, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
 import { requireUserId } from "#/server/session";
+import { triggerBudgetAlerts } from "#/server/budgets.server";
 
 
 const colorRegex = /^#[0-9A-Fa-f]{6}$/;
@@ -305,10 +306,24 @@ export const deleteCategory = createServerFn({ method: "POST" })
       .delete(schema.categorization_rules)
       .where(inArray(schema.categorization_rules.category_id, allIdsToDelete));
 
+    // Budgets on deleted categories go with them (budgets.category_id is
+    // NOT NULL — the budget is meaningless without its category).
+    await db
+      .delete(schema.budgets)
+      .where(
+        and(
+          inArray(schema.budgets.category_id, allIdsToDelete),
+          eq(schema.budgets.user_id, userId),
+        ),
+      );
+
     // Delete all descendant categories first, then the target
     await db
       .delete(schema.categories)
       .where(inArray(schema.categories.id, allIdsToDelete));
+
+    // Reassigned spending can push the target category's budget over.
+    if (data.reassignToCategoryId) triggerBudgetAlerts(userId);
 
     return { success: true };
   });
