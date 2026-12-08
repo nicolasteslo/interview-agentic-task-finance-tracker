@@ -144,6 +144,74 @@ export async function seedAccount(
   return id;
 }
 
+// Dev-only demo data: expenses (negative), salary (positive) and one refund
+// per month for the current month and the two before it. Spending is booked
+// on both subcategories and a parent category so budget rollups have data.
+// Requires seed() to have run (looks categories up by name).
+const DEMO_EXPENSES: { category: string; merchants: string[]; min: number; max: number; perMonth: number }[] = [
+  { category: "Vegetables", merchants: ["Biedronka", "Lidl"], min: 15, max: 80, perMonth: 6 },
+  { category: "Dairy & Eggs", merchants: ["Żabka", "Auchan"], min: 10, max: 50, perMonth: 4 },
+  { category: "Groceries", merchants: ["Biedronka", "Lidl", "Auchan"], min: 60, max: 300, perMonth: 4 },
+  { category: "Fuel", merchants: ["Orlen", "BP"], min: 150, max: 350, perMonth: 3 },
+  { category: "Public Transport", merchants: ["ZTM Warszawa"], min: 4, max: 110, perMonth: 3 },
+  { category: "Dining Out", merchants: ["Pizza Hut", "Sushi Bar", "Bistro"], min: 40, max: 220, perMonth: 4 },
+  { category: "Subscriptions", merchants: ["Netflix", "Spotify"], min: 25, max: 60, perMonth: 2 },
+  { category: "Rent / Mortgage", merchants: ["Landlord"], min: 3200, max: 3200, perMonth: 1 },
+  { category: "Utilities", merchants: ["PGE", "Orange"], min: 90, max: 260, perMonth: 2 },
+  { category: "Clothing", merchants: ["Zalando", "H&M"], min: 80, max: 400, perMonth: 1 },
+  { category: "Shopping", merchants: ["Allegro"], min: 30, max: 500, perMonth: 2 },
+  { category: "Pharmacy", merchants: ["Apteka"], min: 15, max: 90, perMonth: 1 },
+];
+
+export async function seedTransactions(userId: string): Promise<number> {
+  const { faker } = await import("@faker-js/faker");
+  const cats = await db
+    .select({ id: schema.categories.id, name: schema.categories.name })
+    .from(schema.categories)
+    .where(eq(schema.categories.user_id, userId));
+  const byName = new Map(cats.map((c) => [c.name, c.id]));
+  const [existingAccount] = await db
+    .select({ id: schema.accounts.id })
+    .from(schema.accounts)
+    .where(eq(schema.accounts.user_id, userId))
+    .limit(1);
+  const accountId = existingAccount?.id ?? (await seedAccount(userId, "Main"));
+
+  const today = new Date();
+  const rows: (typeof schema.transactions.$inferInsert)[] = [];
+  const add = (date: Date, amount: number, description: string, category: string) =>
+    rows.push({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      account_id: accountId,
+      date: date.toISOString().slice(0, 10),
+      amount_minor: Math.round(amount * 100),
+      description,
+      category_id: byName.get(category) ?? null,
+      source: "seed",
+    });
+
+  for (let back = 2; back >= 0; back--) {
+    const year = today.getUTCFullYear();
+    const month = today.getUTCMonth() - back;
+    const lastDay = back === 0 ? today.getUTCDate() : new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const day = () => new Date(Date.UTC(year, month, faker.number.int({ min: 1, max: lastDay })));
+
+    add(new Date(Date.UTC(year, month, 1)), 9500, "Salary", "Salary");
+    for (const e of DEMO_EXPENSES) {
+      for (let i = 0; i < e.perMonth; i++) {
+        const amount = faker.number.float({ min: e.min, max: e.max, fractionDigits: 2 });
+        add(day(), -amount, faker.helpers.arrayElement(e.merchants), e.category);
+      }
+    }
+    // Refund in an expense category — must not reduce budget "spent".
+    add(day(), faker.number.float({ min: 20, max: 120, fractionDigits: 2 }), "Zalando refund", "Clothing");
+  }
+
+  await db.insert(schema.transactions).values(rows);
+  return rows.length;
+}
+
 export async function seed(userId: string): Promise<number> {
   const existing = await db
     .select({
