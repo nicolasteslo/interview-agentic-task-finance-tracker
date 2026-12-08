@@ -9,6 +9,7 @@ import {
   doublePrecision,
   serial,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const auth_token_type = pgEnum("auth_token_type", [
@@ -264,6 +265,31 @@ export const subscriptions = pgTable("subscriptions", {
     .notNull()
     .defaultNow(),
 });
+
+// Monthly spending limit per category. Spent amounts are never stored — they
+// are computed from the current calendar month's transactions, so budgets
+// "reset" every month without a job. last_alert_month ("YYYY-MM", UTC) is the
+// over-budget email dedup key: an atomic conditional UPDATE claims it before
+// sending, guaranteeing at most one alert per budget per month.
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: text("id").primaryKey(),
+    user_id: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    category_id: text("category_id")
+      .notNull()
+      .references(() => categories.id),
+    // Integer minor units (grosze/cents) — never store money as floats.
+    limit_minor: integer("limit_minor").notNull(),
+    last_alert_month: text("last_alert_month"),
+    created_at: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("budgets_user_category_idx").on(t.user_id, t.category_id)],
+);
 
 // Processed Stripe webhook event ids — the idempotency ledger. Inserting the
 // event id first (ON CONFLICT DO NOTHING) makes replayed/duplicated webhook

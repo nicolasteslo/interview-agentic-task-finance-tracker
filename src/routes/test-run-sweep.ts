@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { runBudgetAlertSweep } from "#/server/budgets.server";
 import { runComplianceSweep } from "#/server/compliance.server";
 
 // Test-only endpoint: runs one compliance sweep pass (expired account
@@ -13,7 +14,8 @@ export const Route = createFileRoute("/test-run-sweep")({
           return new Response("Not available", { status: 404 });
         }
         const result = await runComplianceSweep();
-        return Response.json(result);
+        const budgetAlertsSent = await runBudgetAlertSweep();
+        return Response.json({ ...result, budgetAlertsSent });
       },
     },
   },

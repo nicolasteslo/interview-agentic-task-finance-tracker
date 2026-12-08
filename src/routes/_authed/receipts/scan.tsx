@@ -369,28 +369,6 @@ function ReceiptScanPage() {
     setItems((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
-  // Refresh transaction suggestion when date or total changes
-  const refreshTransactionMatch = useCallback(async () => {
-    if (!editedDate || editedTotal === 0) return;
-    setTransactionLoading(true);
-    try {
-      const suggestion = await suggestTransactionFn({
-        data: { date: editedDate, amountMinor: -editedTotal },
-      });
-
-      if (suggestion && "success" in suggestion && suggestion.success) {
-        setTransactionSuggestion(suggestion.suggestion ?? null);
-        if (suggestion.suggestion) {
-          setSelectedExistingTransactionId(suggestion.suggestion.id);
-        }
-      }
-    } catch {
-      // Ignore errors
-    } finally {
-      setTransactionLoading(false);
-    }
-  }, [editedDate, editedTotal, suggestTransactionFn]);
-
   // Auto-select first account when accounts are loaded
   useEffect(() => {
     if (accounts.length > 0 && !selectedAccountId) {
@@ -398,18 +376,39 @@ function ReceiptScanPage() {
     }
   }, [accounts, selectedAccountId]);
 
-  // Reset transaction suggestion when result changes
+  // Re-match whenever the scan result, date or total changes. Saving links
+  // the receipt to selectedExistingTransactionId, so a match found for an
+  // earlier date/total must never survive an edit: clear it up front and
+  // ignore responses for superseded inputs.
   useEffect(() => {
     setTransactionSuggestion(null);
     setSelectedExistingTransactionId(null);
-  }, [result]);
-
-  // Auto-fetch transaction suggestion after scan
-  useEffect(() => {
-    if (result && editedDate && editedTotal > 0 && !transactionSuggestion) {
-      refreshTransactionMatch();
+    if (!result || !editedDate || editedTotal <= 0) {
+      setTransactionLoading(false);
+      return;
     }
-  }, [result, editedDate, editedTotal]);
+    let cancelled = false;
+    setTransactionLoading(true);
+    suggestTransactionFn({
+      data: { date: editedDate, amountMinor: -editedTotal },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const match =
+          res && "success" in res && res.success ? (res.suggestion ?? null) : null;
+        setTransactionSuggestion(match);
+        setSelectedExistingTransactionId(match?.id ?? null);
+      })
+      .catch(() => {
+        // No suggestion on error — saving then creates a new transaction.
+      })
+      .finally(() => {
+        if (!cancelled) setTransactionLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [result, editedDate, editedTotal, suggestTransactionFn]);
 
   // Save receipt and link/create transaction
   const handleSave = useCallback(async () => {
@@ -901,7 +900,7 @@ function ReceiptScanPage() {
               <Button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || !selectedAccountId}
+                disabled={saving || transactionLoading || !selectedAccountId}
                 className="disabled:cursor-not-allowed"
                 data-testid="save-receipt-btn"
               >

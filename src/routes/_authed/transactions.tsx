@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { m } from "#/paraglide/messages";
 import { formatMinor, parseAmountToMinor } from "#/lib/money";
+import { formatTxDate } from "#/lib/utils";
 import { EditButton, DeleteButton } from "#/components/ui/action-buttons";
 import { CategoryBadge } from "#/components/ui/category-badge";
 import { Button } from "#/components/ui/button";
@@ -699,27 +700,6 @@ function toIsoDatetime(dtLocal: string): string {
   if (dtLocal.length === 16) return `${dtLocal}:00`;
   if (dtLocal.length >= 19) return dtLocal.slice(0, 19);
   return dtLocal;
-}
-
-// Formats an ISO datetime for display in the transaction list.
-// Shows "May 8, 2026 14:30" if time is non-midnight, or "May 8, 2026" if midnight.
-function formatTxDate(iso: string): string {
-  if (!iso) return "";
-  const d = new Date(iso + "Z");
-  if (isNaN(d.getTime())) return iso;
-  const hasTime = iso.includes("T") && iso.slice(11) !== "00:00:00";
-  const datePart = d.toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  if (!hasTime) return datePart;
-  const timePart = d.toLocaleTimeString("en", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  return `${datePart} ${timePart}`;
 }
 
 function TransactionForm({

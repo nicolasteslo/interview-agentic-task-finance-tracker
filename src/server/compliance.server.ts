@@ -78,6 +78,10 @@ export async function collectUserExport(userId: string) {
     .select()
     .from(schema.categorization_rules)
     .where(eq(schema.categorization_rules.user_id, userId));
+  const budgets = await db
+    .select()
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId));
   const importBatches = await db
     .select()
     .from(schema.import_batches)
@@ -118,6 +122,7 @@ export async function collectUserExport(userId: string) {
     categories,
     transactions,
     rules,
+    budgets,
     importBatches,
     receipts,
     receiptItems,
@@ -146,6 +151,7 @@ export async function buildExportZip(userId: string): Promise<Uint8Array> {
         categories: data.categories,
         transactions: data.transactions,
         categorizationRules: data.rules,
+        budgets: data.budgets,
         importBatches: data.importBatches,
         receipts: data.receipts.map(({ image_path, ...receipt }) => ({
           ...receipt,
@@ -224,6 +230,18 @@ export async function buildExportZip(userId: string): Promise<Uint8Array> {
         data.categories.find((c) => c.id === r.category_id)?.name,
         r.priority,
         r.source,
+      ]),
+    ),
+  );
+  files["budgets.csv"] = strToU8(
+    toCsv(
+      ["id", "category", "limit", "last_alert_month", "created_at"],
+      data.budgets.map((b) => [
+        b.id,
+        data.categories.find((c) => c.id === b.category_id)?.name,
+        formatMinor(b.limit_minor),
+        b.last_alert_month,
+        b.created_at?.toISOString(),
       ]),
     ),
   );
@@ -329,6 +347,8 @@ export async function hardDeleteUser(userId: string): Promise<void> {
       .delete(schema.subscriptions)
       .where(eq(schema.subscriptions.user_id, userId));
     await tx.delete(schema.accounts).where(eq(schema.accounts.user_id, userId));
+    // Before categories: budgets reference them.
+    await tx.delete(schema.budgets).where(eq(schema.budgets.user_id, userId));
     await tx
       .delete(schema.categories)
       .where(eq(schema.categories.user_id, userId));

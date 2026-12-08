@@ -1,3 +1,4 @@
+import { runBudgetAlertSweep } from "#/server/budgets.server";
 import { runComplianceSweep } from "#/server/compliance.server";
 import { env } from "#/server/env";
 import { getLogger } from "#/server/logger";
@@ -17,11 +18,17 @@ export function ensureMaintenanceLoop(): void {
   armed = true;
   if (env.isTestMode) return;
 
-  const sweep = () =>
-    runComplianceSweep().catch((error) =>
+  const sweep = () => {
+    void runComplianceSweep().catch((error) =>
       getLogger().error({ err: error }, "compliance sweep failed"),
     );
-  void sweep();
+    // Backstop for over-budget emails: write paths trigger the check inline,
+    // this catches anything they miss. Deduped per budget per month.
+    void runBudgetAlertSweep().catch((error) =>
+      getLogger().error({ err: error }, "budget alert sweep failed"),
+    );
+  };
+  sweep();
   // unref: the timer must never keep a shutting-down server process alive.
   setInterval(sweep, SWEEP_INTERVAL_MS).unref();
 }

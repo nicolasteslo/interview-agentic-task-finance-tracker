@@ -38,6 +38,10 @@ const config = defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./tests/setup.ts"],
+    // Several tests boot a fresh in-memory PGlite and run every migration
+    // inside the test body; under full-suite parallel load that exceeds the
+    // 5s default and failed intermittently (db-migrate, health).
+    testTimeout: 20_000,
   },
 });
 

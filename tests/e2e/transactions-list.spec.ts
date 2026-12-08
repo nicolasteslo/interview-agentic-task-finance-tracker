@@ -409,3 +409,28 @@ test.describe("Transaction List Page", () => {
     await expect(page.getByLabel("Search")).toHaveValue("");
   });
 });
+
+// Regression (docs/bugs-found.md): dates were formatted in the browser's
+// timezone, so west of UTC every transaction showed one day early.
+test.describe("Transaction dates west of UTC", () => {
+  test.use({ timezoneId: "America/Sao_Paulo" });
+
+  test("shows the stored date, not the day before", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/transactions");
+    await page.getByRole("banner").getByRole("button", { name: "Add Transaction" }).click();
+    const modal = page.getByRole("dialog", { name: "New Transaction" });
+    await modal.getByLabel("Date").fill("2025-01-15T00:00");
+    await modal.getByLabel("Description").fill("Timezone check");
+    await modal.getByRole("spinbutton", { name: "Amount", exact: true }).fill("10");
+    await modal.getByLabel("Account").selectOption({ index: 1 });
+    await modal.getByRole("button", { name: "Create Transaction" }).click();
+    await expect(modal).toBeHidden();
+
+    const row = page.getByRole("table").getByTestId("transaction-row").filter({ hasText: "Timezone check" });
+    await expect(row).toContainText("Jan 15, 2025");
+    await expect(row).not.toContainText("Jan 14, 2025");
+  });
+});
